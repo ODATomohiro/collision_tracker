@@ -1,0 +1,2261 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>2物体 2次元衝突トラッカー（CSVエクスポート）</title>
+<style>
+  :root {
+    --bg:#0f1117;
+    --panel:#161a22;
+    --text:#e6e6e6;
+    --muted:#a0a7b4;
+    --accent:#7aa2f7;
+    --accent2:#f7768e;
+    --midpoint:#f0c674;
+    --grid:#2a2f3a;
+    --ok:#73d13d;
+    --warn:#faad14;
+    --err:#ff4d4f;
+    --trail-alpha:0.45;
+  }
+  html, body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Meiryo", sans-serif;
+    margin: 0;
+    padding: 0;
+  }
+  header {
+    padding: 14px 16px;
+    background: linear-gradient(180deg, #0f1117, #121620);
+    border-bottom: 1px solid #1f2430;
+  }
+  header h1 {
+    font-size: 18px;
+    margin: 0 0 4px 0;
+    font-weight: 700;
+  }
+  header p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  main {
+    display: grid;
+    grid-template-columns: 360px 1fr;
+    gap: 16px;
+    padding: 16px;
+  }
+  @media (max-width: 1100px) {
+    main { grid-template-columns: 1fr; }
+  }
+  .panel {
+    background: var(--panel);
+    border: 1px solid #1f2430;
+    border-radius: 12px;
+    padding: 14px;
+  }
+  #controls {
+    max-height: calc(100vh - 80px);
+    overflow-y: auto;
+  }
+  .panel h2 {
+    font-size: 14px;
+    margin: 0 0 10px 0;
+    color: var(--muted);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0;
+    flex-wrap: wrap;
+  }
+  label { font-size: 13px; color: var(--muted); }
+  input[type="number"], input[type="text"] {
+    background: #0e1118;
+    color: var(--text);
+    border: 1px solid #242938;
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 13px;
+    width: 110px;
+  }
+  input[type="file"] {
+    font-size: 13px;
+  }
+  button {
+    background: #0e1118;
+    color: var(--text);
+    border: 1px solid #2b3242;
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button.primary { border-color: var(--accent); }
+  button.secondary { border-color: #3a4156; }
+  button.danger { border-color: var(--err); }
+  button.pending { box-shadow: 0 0 0 2px rgba(255, 184, 108, 0.6); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .hint { color: var(--muted); font-size: 12px; }
+  .ok    { color: var(--ok); }
+  .warn  { color: var(--warn); }
+  .err   { color: var(--err); }
+  .stack { display: grid; gap: 8px; }
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .video-wrap {
+    position: relative;
+    width: min(100%, 1080px);
+    margin: 0 auto;
+    background: #0b0d12;
+    border: 1px solid #1f2430;
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  video {
+    display: none;
+  }
+  canvas#videoCanvas,
+  canvas#overlay {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  canvas#videoCanvas {
+    position: relative;
+    z-index: 0;
+    pointer-events: none;
+  }
+  canvas#overlay {
+    position: absolute;
+    left: 0; top: 0;
+    pointer-events: none;
+    z-index: 1;
+  }
+  canvas#hitLayer {
+    position: absolute;
+    left: 0; top: 0;
+    cursor: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><line x1="12" y1="2" x2="12" y2="22" stroke="%23ff4545" stroke-width="2" stroke-linecap="round"/><line x1="2" y1="12" x2="22" y2="12" stroke="%23ff4545" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="2" fill="%23ff4545"/></svg>') 12 12, crosshair;
+    background: transparent;
+    width: 100%;
+    height: 100%;
+    z-index: 2;
+  }
+  .flex {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .spaced { justify-content: space-between; }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border: 1px dashed #2b3242;
+    border-radius: 999px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .kbd {
+    padding: 2px 6px;
+    border-radius: 6px;
+    border: 1px solid #2b3242;
+    background: #0c0f15;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .badge {
+    padding: 2px 6px; border-radius: 6px; font-size: 12px; border: 1px solid #2b3242;
+  }
+  .a { color: var(--accent); }
+  .b { color: var(--accent2); }
+  .legend { display: flex; gap: 10px; align-items: center; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .dot.a { background: var(--accent); }
+  .dot.b { background: var(--accent2); }
+  .dot.m { background: var(--midpoint); }
+  .progress {
+    width: 100%;
+    height: 6px;
+    background: #0a0c12;
+    border: 1px solid #19202b;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .progress > div {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    width: 0%;
+  }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>2物体 2次元衝突トラッカー</h1>
+  <p>衝突フレームを中心に前後のフレーム数を指定して，2物体の (t, x, y) をCSVに出力します（初期値は前後10フレーム）。</p>
+</header>
+
+<main>
+  <section class="panel" id="controls">
+    <h2>1) 動画の読み込みと設定</h2>
+    <div class="stack">
+      <div class="row">
+  <label for="fileInput" class="visually-hidden">動画ファイルを選択</label>
+  <input type="file" id="fileInput" accept="video/*" aria-label="動画ファイルを選択">
+      </div>
+      <div class="grid">
+          <div class="row">
+            <label for="captureFps">撮影時FPS</label>
+            <input type="number" id="captureFps" min="1" step="1" value="240">
+          </div>
+          <div class="row">
+            <label for="videoFps">動画自体のFPS</label>
+            <input type="number" id="videoFps" min="1" step="0.01" value="30" readonly>
+          </div>
+        <div class="row">
+          <label for="tZeroMode">時刻0の基準</label>
+          <select id="tZeroMode">
+            <option value="collision">衝突時 t=0</option>
+            <option value="video">動画開始時 t=0</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="videoRotate">表示回転</label>
+          <select id="videoRotate">
+            <option value="0">0°</option>
+            <option value="90">90°</option>
+            <option value="180">180°</option>
+          </select>
+          <label class="flex" style="gap:4px;"><input type="checkbox" id="flipHorizontal"> 左右反転</label>
+          <label class="flex" style="gap:4px;"><input type="checkbox" id="flipVertical"> 上下反転</label>
+        </div>
+      </div>
+  <div class="hint">※ 撮影時FPSはカメラ設定値、動画自体のFPSは動画ファイルの情報（自動取得）です。回転・反転を変更すると動画が再読込されます。</div>
+    </div>
+
+    <h2>2) 衝突フレームの指定</h2>
+    <div class="stack">
+      <div class="row">
+        <button id="markCollision" class="primary" disabled>現在のフレームを「衝突」に設定</button>
+        <span id="collisionInfo" class="badge">未設定</span>
+      </div>
+      <div class="hint">動画を一時停止して衝突瞬間に合わせ，「衝突に設定」を押します。</div>
+    </div>
+
+    <h2>3) 長さスケールの設定</h2>
+    <div class="stack">
+      <div class="row" style="flex-wrap: wrap; gap: 12px; align-items: center;">
+        <strong style="min-width: 48px;">X軸</strong>
+        <button id="scaleXStart" type="button" class="secondary">始点を指定</button>
+        <button id="scaleXEnd" type="button" class="secondary">終点を指定</button>
+        <label for="scaleXLength" style="display: inline-flex; align-items: center; gap: 6px;">実長(mm)
+          <input type="number" id="scaleXLength" min="0" step="0.1" value="100" style="width: 90px;">
+        </label>
+        <span id="scaleXInfo" class="badge">未設定</span>
+      </div>
+      <div class="row" style="flex-wrap: wrap; gap: 12px; align-items: center;">
+        <strong style="min-width: 48px;">Y軸</strong>
+        <button id="scaleYStart" type="button" class="secondary">始点を指定</button>
+        <button id="scaleYEnd" type="button" class="secondary">終点を指定</button>
+        <label for="scaleYLength" style="display: inline-flex; align-items: center; gap: 6px;">実長(mm)
+          <input type="number" id="scaleYLength" min="0" step="0.1" value="100" style="width: 90px;">
+        </label>
+        <span id="scaleYInfo" class="badge">未設定</span>
+      </div>
+      <div class="row" style="flex-wrap: wrap; gap: 12px; align-items: center;">
+        <button id="resetScale" type="button" class="danger" style="padding: 6px 12px;">スケールをリセット</button>
+        <span id="scaleStatus" class="hint" style="flex: 1;">プレビューをクリックして始点・終点を指定してください。</span>
+      </div>
+      <div class="hint">各軸で2点を指定し、その線分の実際の長さ(mm)を入力してください。これらの情報を基に座標をmm換算します。</div>
+    </div>
+
+    <h2>4) フレームセットの作成</h2>
+    <div class="stack">
+      <div class="row">
+        <label for="frameRange">前後フレーム数</label>
+        <input type="number" id="frameRange" min="0" max="120" step="1" value="10">
+      </div>
+      <div class="row">
+        <button id="makeSet" class="primary" disabled>フレームセット生成</button>
+        <span id="setInfo" class="badge">未作成</span>
+      </div>
+      <div class="progress"><div id="progBar"></div></div>
+      <div class="hint">入力した前後フレーム数（例: 10なら計21フレーム）を基準に生成します。範囲外（動画の先頭/末尾）に出たフレームは自動的にスキップします。</div>
+    </div>
+
+  <h2>5) 位置のマーキング（クリック）</h2>
+    <div class="stack">
+      <div class="legend">
+        <span class="dot a"></span><span>物体A</span>
+        <span class="dot b"></span><span>物体B</span>
+        <span class="dot m"></span><span>中点M</span>
+      </div>
+      <div class="row">
+        <label>アクティブ：</label>
+        <label><input type="radio" name="activeObj" value="A" checked> A（<span class="a">青</span>）<span class="kbd">1</span></label>
+        <label><input type="radio" name="activeObj" value="B"> B（<span class="b">桃</span>）<span class="kbd">2</span></label>
+        <label><input type="checkbox" id="autoNext" checked> 両方打ったら自動で次へ</label>
+  <label><input type="checkbox" id="autoTrack" checked> 自動追跡（β）</label>
+        <label><input type="checkbox" id="showMidpoint"> 中点を表示</label>
+    <label><input type="checkbox" id="showTrails"> 軌跡を表示</label>
+      </div>
+      <div class="row">
+        <button id="prev" disabled>← 前へ <span class="kbd">←</span></button>
+        <button id="next" disabled>次へ → <span class="kbd">→</span></button>
+        <button id="resetFrame" class="danger" disabled>このフレームのマークを消去</button>
+      </div>
+      <div class="row">
+        <span>フレーム <span id="idxLabel" class="mono">-</span> / <span id="countLabel" class="mono">-</span></span>
+      </div>
+      <div class="row">
+        <span>相対t = <span id="relTime" class="mono">-</span> s</span>
+        <span>｜絶対t = <span id="absTime" class="mono">-</span> s</span>
+      </div>
+  <div class="hint">クリックでA/Bの位置を記録。もう一度クリックすると上書き。キーボード：<span class="kbd">1</span> A／<span class="kbd">2</span> B／<span class="kbd">←→</span> 移動／<span class="kbd">Enter</span> 次へ。自動追跡（β）をONにすると前フレームの位置から次フレームを自動推定します。</div>
+    </div>
+
+  <h2>6) エクスポート</h2>
+    <div class="stack">
+      <div class="row">
+  <button id="exportCsv" class="primary" disabled>CSVを書き出す（詳細）</button>
+  <button id="exportCsvWide" disabled>CSV（簡易）</button>
+        <button id="exportJson" disabled>JSON保存</button>
+        <label for="baseName" class="visually-hidden">出力ファイル名</label>
+  <input type="text" id="baseName" value="collision_frames" aria-label="出力ファイル名" />
+      </div>
+  <div class="hint">両方のCSVとも 1行=1フレーム（frame_index, video_frame_index, t_rel_s, t_abs_s, t_video_s, xA_mm, yA_mm, xB_mm, yB_mm）の形式です。</div>
+    </div>
+
+    <h2>ヘルプ</h2>
+    <div class="stack">
+  <div class="pill">推奨手順: ①動画を読み込む → ②衝突をマーク → ③スケールを設定 → ④フレームセットを作る → ⑤各フレームでA/Bをクリック → ⑥CSV出力</div>
+      <div class="hint">※ クリック座標は動画のピクセル座標（左上が原点・右向きx・下向きy）。</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>プレビュー</h2>
+    <div class="video-wrap">
+      <canvas id="videoCanvas"></canvas>
+      <video id="video" crossorigin="anonymous" playsinline></video>
+      <canvas id="overlay"></canvas>
+      <canvas id="hitLayer"></canvas>
+    </div>
+    <div class="stack" style="margin-top: 12px;">
+      <div class="row" style="align-items: center; gap: 12px;">
+        <button id="sliderPrev" disabled style="padding: 6px 12px;">◀</button>
+  <label for="frameSlider" class="visually-hidden">フレーム選択スライダー</label>
+  <input type="range" id="frameSlider" min="0" max="0" value="0" disabled style="flex: 1; cursor: pointer;" aria-label="フレーム選択スライダー">
+        <button id="sliderNext" disabled style="padding: 6px 12px;">▶</button>
+      </div>
+      <div class="hint" style="text-align: center; margin-top: 4px;">
+        フレーム: <span id="sliderLabel" class="mono">-</span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+(function(){
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+  const fileInput = $("#fileInput");
+  const videoWrap = $(".video-wrap");
+  const video = $("#video");
+  const videoCanvas = $("#videoCanvas");
+  const overlay = $("#overlay");
+  const hit = $("#hitLayer");
+  const captureFpsInput = $("#captureFps");
+  const videoFpsInput = $("#videoFps");
+  const markCollisionBtn = $("#markCollision");
+  const makeSetBtn = $("#makeSet");
+  const frameRangeInput = $("#frameRange");
+  const scaleXStartBtn = $("#scaleXStart");
+  const scaleXEndBtn = $("#scaleXEnd");
+  const scaleYStartBtn = $("#scaleYStart");
+  const scaleYEndBtn = $("#scaleYEnd");
+  const scaleXInfo = $("#scaleXInfo");
+  const scaleYInfo = $("#scaleYInfo");
+  const scaleStatusLabel = $("#scaleStatus");
+  const scaleXLengthInput = $("#scaleXLength");
+  const scaleYLengthInput = $("#scaleYLength");
+  const resetScaleBtn = $("#resetScale");
+  const prevBtn = $("#prev");
+  const nextBtn = $("#next");
+  const resetFrameBtn = $("#resetFrame");
+  const exportCsvBtn = $("#exportCsv");
+  const exportCsvWideBtn = $("#exportCsvWide");
+  const exportJsonBtn = $("#exportJson");
+  const baseNameInput = $("#baseName");
+  const collisionInfo = $("#collisionInfo");
+  const setInfo = $("#setInfo");
+  const idxLabel = $("#idxLabel");
+  const countLabel = $("#countLabel");
+  const relTimeLabel = $("#relTime");
+  const absTimeLabel = $("#absTime");
+  const progBar = $("#progBar");
+  const tZeroMode = $("#tZeroMode");
+  const autoNext = $("#autoNext");
+  const autoTrackToggle = $("#autoTrack");
+  if (autoTrackToggle) autoTrackToggle.checked = true;
+  const showMidpointToggle = $("#showMidpoint");
+  const showTrailsToggle = $("#showTrails");
+  const radioA = $$("input[name='activeObj']");
+  const frameSlider = $("#frameSlider");
+  const sliderPrev = $("#sliderPrev");
+  const sliderNext = $("#sliderNext");
+  const sliderLabel = $("#sliderLabel");
+  const estFpsBtn = $("#estFpsBtn");
+  const rotateSelect = $("#videoRotate");
+  const flipXInput = $("#flipHorizontal");
+  const flipYInput = $("#flipVertical");
+
+  captureFpsInput?.addEventListener("input", updateUiState);
+  videoFpsInput?.addEventListener("input", updateUiState);
+  frameRangeInput?.addEventListener("input", () => {
+    updateUiState();
+  });
+  rotateSelect?.addEventListener("change", handleTransformChange);
+  flipXInput?.addEventListener("change", handleTransformChange);
+  flipYInput?.addEventListener("change", handleTransformChange);
+  scaleXLengthInput?.addEventListener("input", updateUiState);
+  scaleYLengthInput?.addEventListener("input", updateUiState);
+  scaleXStartBtn?.addEventListener("click", () => beginScalePick("xStart"));
+  scaleXEndBtn?.addEventListener("click", () => beginScalePick("xEnd"));
+  scaleYStartBtn?.addEventListener("click", () => beginScalePick("yStart"));
+  scaleYEndBtn?.addEventListener("click", () => beginScalePick("yEnd"));
+  resetScaleBtn?.addEventListener("click", () => {
+    resetScale();
+    drawOverlay();
+    updateUiState();
+  });
+  autoTrackToggle?.addEventListener("change", () => {
+    let tracked = false;
+    if (autoTrackToggle.checked) {
+      tracked = autoTrackFrame(currentIdx);
+      if (tracked) {
+        drawOverlay();
+      }
+    }
+    updateUiState();
+    if (tracked) {
+      maybeAutoAdvance(currentIdx);
+    }
+  });
+
+  showMidpointToggle?.addEventListener("change", () => {
+    drawOverlay();
+  });
+
+  showTrailsToggle?.addEventListener("change", () => {
+    drawOverlay();
+  });
+
+  let objectURL = null;
+  let currentFile = null;
+  let collisionTime = null;        // seconds in video timeline (aligned to frame grid)
+  let collisionFrameIndex = null;  // frame index at collision on video timeline
+  let frameTimes = [];             // video seconds for selected frames
+  let frameIndices = [];           // corresponding frame indices on video timeline
+  let frameOffsets = [];           // relative offsets from collision frame (user-specified range)
+  let activeObj = "A";
+  let currentIdx = -1;             // index in frameTimes
+  let data = [];                   // per index: metadata & marks
+  let trails = { A: [], B: [], M: [] };
+  let dim = { w: 0, h: 0 };        // video pixel dimensions
+  let playingForEst = false;
+  let scaleXStart = null;
+  let scaleXEnd = null;
+  let scaleYStart = null;
+  let scaleYEnd = null;
+  let scalePendingTarget = null;
+  let scaleDragTarget = null;
+  let scaleDragPointerId = null;
+
+  const DEFAULT_FRAME_RANGE = 10;
+  const MAX_FRAME_RANGE = 120;
+  const COLORS = { A: getCssVar("--accent") || "#7aa2f7", B: getCssVar("--accent2") || "#f7768e" };
+  const frameCanvas = document.createElement("canvas");
+  const frameCtx = frameCanvas.getContext("2d", { willReadFrequently: true });
+  const PATCH_RADIUS = 12;
+  const SEARCH_RADIUS = 40;
+  const AUTO_TRACK_MAX_RMS = 45;
+  const SCALE_HANDLE_HIT_RADIUS = 22;
+  const MIDPOINT_COLOR = getCssVar("--midpoint") || "#f0c674";
+  const TRAIL_ALPHA = Number.parseFloat(getCssVar("--trail-alpha")) || 0.45;
+
+  function getCssVar(name){
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+
+  function setEnabled(el, yes){
+    el.disabled = !yes;
+  }
+
+  function fmt(n, d=6){
+    if (Number.isNaN(n) || !Number.isFinite(n)) return "-";
+    return (Math.round(n * (10**d)) / (10**d)).toFixed(d);
+  }
+
+  function toastBadge(el, text, cls=""){
+    el.textContent = text;
+    el.className = "badge " + cls;
+  }
+
+  function getTransformSettings(){
+    const rotate = parseInt(rotateSelect?.value ?? "0", 10) || 0;
+    const normRotate = ((rotate % 360) + 360) % 360;
+    const flipX = !!flipXInput?.checked;
+    const flipY = !!flipYInput?.checked;
+    return { rotate: normRotate, flipX, flipY };
+  }
+
+  const identityMatrix = () => ([
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1]
+  ]);
+
+  function multiplyMatrix(a, b){
+    const res = identityMatrix();
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 3; j++) {
+        res[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j];
+      }
+    }
+    return res;
+  }
+
+  function translateMatrix(tx, ty){
+    return [
+      [1, 0, tx],
+      [0, 1, ty],
+      [0, 0, 1]
+    ];
+  }
+
+  function scaleMatrix(sx, sy){
+    return [
+      [sx, 0, 0],
+      [0, sy, 0],
+      [0, 0, 1]
+    ];
+  }
+
+  function rotationMatrix(theta){
+    const cosT = Math.cos(theta);
+    const sinT = Math.sin(theta);
+    return [
+      [cosT, -sinT, 0],
+      [sinT,  cosT, 0],
+      [0,     0,    1]
+    ];
+  }
+
+  function invertMatrix(m){
+    const [a, b, c] = m;
+    const det = a[0]*(b[1]*c[2] - b[2]*c[1]) - a[1]*(b[0]*c[2] - b[2]*c[0]) + a[2]*(b[0]*c[1] - b[1]*c[0]);
+    if (Math.abs(det) < 1e-12) return null;
+    const invDet = 1 / det;
+    const inv = identityMatrix();
+    inv[0][0] =  (b[1]*c[2] - b[2]*c[1]) * invDet;
+    inv[0][1] = -(a[1]*c[2] - a[2]*c[1]) * invDet;
+    inv[0][2] =  (a[1]*b[2] - a[2]*b[1]) * invDet;
+    inv[1][0] = -(b[0]*c[2] - b[2]*c[0]) * invDet;
+    inv[1][1] =  (a[0]*c[2] - a[2]*c[0]) * invDet;
+    inv[1][2] = -(a[0]*b[2] - a[2]*b[0]) * invDet;
+    inv[2][0] =  (b[0]*c[1] - b[1]*c[0]) * invDet;
+    inv[2][1] = -(a[0]*c[1] - a[1]*c[0]) * invDet;
+    inv[2][2] =  (a[0]*b[1] - a[1]*b[0]) * invDet;
+    return inv;
+  }
+
+  function applyMatrix(m, x, y){
+    return {
+      x: m[0][0] * x + m[0][1] * y + m[0][2],
+      y: m[1][0] * x + m[1][1] * y + m[1][2]
+    };
+  }
+
+  let cachedTransform = null;
+
+  function getTransformMatrices(){
+    if (!dim.w || !dim.h) return null;
+    const { rotate, flipX, flipY } = getTransformSettings();
+    const { w: viewW, h: viewH } = getDisplayDimensions();
+    if (!viewW || !viewH) return null;
+    const key = `${rotate}|${flipX ? 1 : 0}|${flipY ? 1 : 0}|${dim.w}|${dim.h}`;
+    if (cachedTransform && cachedTransform.key === key) {
+      return cachedTransform;
+    }
+    const theta = (rotate * Math.PI) / 180;
+    const translateToCenter = translateMatrix(viewW / 2, viewH / 2);
+    const scale = scaleMatrix(flipX ? -1 : 1, flipY ? -1 : 1);
+    const rotateMat = rotationMatrix(theta);
+    const translateFromSource = translateMatrix(-dim.w / 2, -dim.h / 2);
+    const forward = multiplyMatrix(translateToCenter, multiplyMatrix(scale, multiplyMatrix(rotateMat, translateFromSource)));
+    const inverse = invertMatrix(forward);
+    cachedTransform = inverse ? { key, forward, inverse } : null;
+    return cachedTransform;
+  }
+
+  function getDisplayDimensions(){
+    if (!dim.w || !dim.h) return { w: dim.w || 0, h: dim.h || 0 };
+    const { rotate } = getTransformSettings();
+    if (rotate % 180 === 90) {
+      return { w: dim.h, h: dim.w };
+    }
+    return { w: dim.w, h: dim.h };
+  }
+
+  function sourceToDisplay(x, y){
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !dim.w || !dim.h) {
+      return { x: NaN, y: NaN };
+    }
+    const matrices = getTransformMatrices();
+    if (!matrices || !matrices.forward) {
+      return { x: NaN, y: NaN };
+    }
+    const pt = applyMatrix(matrices.forward, x, y);
+    return { x: pt.x, y: pt.y };
+  }
+
+  function displayToSource(dx, dy){
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) || !dim.w || !dim.h) {
+      return { x: NaN, y: NaN };
+    }
+    const matrices = getTransformMatrices();
+    if (!matrices || !matrices.inverse) {
+      return { x: NaN, y: NaN };
+    }
+    const pt = applyMatrix(matrices.inverse, dx, dy);
+    return {
+      x: clamp(pt.x, 0, dim.w),
+      y: clamp(pt.y, 0, dim.h)
+    };
+  }
+
+  function scalePointToDisplay(pt){
+    if (!pt) return null;
+    const pos = sourceToDisplay(pt.x, pt.y);
+    if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return null;
+    return pos;
+  }
+
+  function getScaleHandleDisplayPoints(){
+    return {
+      xStart: scalePointToDisplay(scaleXStart),
+      xEnd: scalePointToDisplay(scaleXEnd),
+      yStart: scalePointToDisplay(scaleYStart),
+      yEnd: scalePointToDisplay(scaleYEnd)
+    };
+  }
+
+  function findScaleHandleHit(displayPt){
+    if (!displayPt) return null;
+    const handles = getScaleHandleDisplayPoints();
+    const radiusSq = SCALE_HANDLE_HIT_RADIUS * SCALE_HANDLE_HIT_RADIUS;
+    let bestTarget = null;
+    let bestDist = Infinity;
+    for (const [key, pt] of Object.entries(handles)) {
+      if (!pt) continue;
+      const dx = displayPt.x - pt.x;
+      const dy = displayPt.y - pt.y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq <= radiusSq && distSq < bestDist) {
+        bestDist = distSq;
+        bestTarget = key;
+      }
+    }
+    return bestTarget;
+  }
+
+  function renderDisplayFrame(){
+    if (!videoCanvas || !video || video.readyState < 2 || !dim.w || !dim.h) return;
+    const { w: viewW, h: viewH } = getDisplayDimensions();
+    if (!viewW || !viewH) return;
+    const ctx = videoCanvas.getContext("2d");
+    if (videoCanvas.width !== viewW || videoCanvas.height !== viewH) {
+      videoCanvas.width = viewW;
+      videoCanvas.height = viewH;
+    }
+    ctx.save();
+    ctx.clearRect(0, 0, viewW, viewH);
+    ctx.translate(viewW / 2, viewH / 2);
+    const { rotate, flipX, flipY } = getTransformSettings();
+    const theta = (rotate * Math.PI) / 180;
+    ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1);
+    ctx.rotate(theta);
+    ctx.translate(-dim.w / 2, -dim.h / 2);
+    ctx.drawImage(video, 0, 0, dim.w, dim.h);
+    ctx.restore();
+  }
+
+  function reloadVideoForTransform(){
+    if (!video) {
+      return;
+    }
+
+    cachedTransform = null;
+
+    const hasFile = !!currentFile;
+    const wasPlaying = !video.paused && !video.ended;
+    const currentFrameTime = (() => {
+      if (frameTimes.length > 0 && currentIdx >= 0) {
+        const t = frameTimes[currentIdx];
+        if (Number.isFinite(t)) return t;
+      }
+      return Number.isFinite(video.currentTime) ? video.currentTime : 0;
+    })();
+
+    video.pause();
+    renderDisplayFrame();
+    drawOverlay();
+
+    if (!hasFile) {
+      resizeCanvases();
+      renderDisplayFrame();
+      drawOverlay();
+      updateUiState();
+      return;
+    }
+
+    const handleLoaded = () => {
+      video.removeEventListener("loadeddata", handleLoaded);
+      resizeCanvases();
+      renderDisplayFrame();
+
+      let targetTime = Number.isFinite(currentFrameTime) ? currentFrameTime : null;
+      if (targetTime != null && Number.isFinite(video.duration) && video.duration > 0) {
+        targetTime = clamp(targetTime, 0, video.duration);
+      }
+
+      const seekAndRender = () => {
+        drawOverlay();
+        updateUiState();
+        if (wasPlaying) {
+          video.play().catch(() => {});
+        }
+      };
+
+      if (targetTime != null) {
+        const alreadyAtTarget = Math.abs((video.currentTime || 0) - targetTime) < 1e-4;
+        if (alreadyAtTarget) {
+          seekAndRender();
+          return;
+        }
+
+        let seekTimeout = null;
+
+        const handleSeeked = () => {
+          clearTimeout(seekTimeout);
+          video.removeEventListener("seeked", handleSeeked);
+          seekAndRender();
+        };
+
+        seekTimeout = setTimeout(() => {
+          video.removeEventListener("seeked", handleSeeked);
+          seekAndRender();
+        }, 300);
+
+        video.addEventListener("seeked", handleSeeked);
+        try {
+          video.currentTime = targetTime;
+        } catch (e) {
+          clearTimeout(seekTimeout);
+          video.removeEventListener("seeked", handleSeeked);
+          seekAndRender();
+        }
+      } else {
+        seekAndRender();
+      }
+    };
+
+    video.addEventListener("loadeddata", handleLoaded, { once: true });
+
+    if (objectURL) {
+      video.removeAttribute("src");
+      video.load();
+      URL.revokeObjectURL(objectURL);
+      objectURL = null;
+    }
+
+    const onFirstFrame = () => {
+      renderDisplayFrame();
+      drawOverlay();
+    };
+    video.addEventListener("loadeddata", onFirstFrame, { once: true });
+
+    objectURL = URL.createObjectURL(currentFile);
+    video.src = objectURL;
+    video.load();
+  }
+
+  function handleTransformChange(){
+    reloadVideoForTransform();
+  }
+
+  function ensureFirstFramePreview(){
+    if (!video) return;
+    const draw = () => {
+      renderDisplayFrame();
+      drawOverlay();
+    };
+
+    const decodeFrame = () => {
+      video.pause();
+      const initialTime = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+      const epsilon = Math.max(1e-4, 1 / Math.max(30, getVideoFpsValue() || 30));
+      const targetTime = (initialTime === 0) ? Math.min((video.duration || 0), epsilon) : initialTime;
+
+      if (Math.abs(targetTime - initialTime) < 1e-6) {
+        if (typeof video.requestVideoFrameCallback === "function") {
+          try {
+            video.requestVideoFrameCallback(() => draw());
+            return;
+          } catch (e) {
+            // fall back to immediate draw
+          }
+        }
+        draw();
+        return;
+      }
+
+      const resetToInitial = () => {
+        video.removeEventListener("seeked", resetToInitial);
+        draw();
+      };
+
+      const handleSeeked = () => {
+        video.removeEventListener("seeked", handleSeeked);
+        draw();
+        video.addEventListener("seeked", resetToInitial, { once: true });
+        try {
+          video.currentTime = initialTime;
+        } catch (e) {
+          video.removeEventListener("seeked", resetToInitial);
+          resetToInitial();
+        }
+      };
+
+      video.addEventListener("seeked", handleSeeked, { once: true });
+      try {
+        video.currentTime = targetTime;
+      } catch (e) {
+        video.removeEventListener("seeked", handleSeeked);
+        draw();
+      }
+    };
+
+    if (video.readyState >= 2) {
+      decodeFrame();
+    } else {
+      const handle = () => {
+        video.removeEventListener("loadeddata", handle);
+        decodeFrame();
+      };
+      video.addEventListener("loadeddata", handle);
+    }
+  }
+
+  function beginScalePick(target){
+    if (!video || video.readyState < 2 || !dim.w || !dim.h) {
+      alert("動画の読み込み後にスケールを設定してください。");
+      return;
+    }
+    scalePendingTarget = target;
+    updateScaleStatus();
+  }
+
+  function resetScale(){
+    scalePendingTarget = null;
+    scaleXStart = null;
+    scaleXEnd = null;
+    scaleYStart = null;
+    scaleYEnd = null;
+    updateScaleStatus();
+  }
+
+  function clearTrails(){
+    trails = { A: [], B: [], M: [] };
+  }
+
+  function initTrails(count){
+    trails = {
+      A: new Array(count).fill(null),
+      B: new Array(count).fill(null),
+      M: new Array(count).fill(null)
+    };
+  }
+
+  function setScalePoint(target, point, options = {}){
+    if (!point) return;
+    const { skipAdvance = false } = options;
+    let nextTarget = null;
+    switch (target) {
+      case "xStart":
+        scaleXStart = { x: point.x, y: point.y };
+        if (!scaleXEnd) nextTarget = "xEnd";
+        break;
+      case "xEnd":
+        scaleXEnd = { x: point.x, y: point.y };
+        break;
+      case "yStart":
+        scaleYStart = { x: point.x, y: point.y };
+        if (!scaleYEnd) nextTarget = "yEnd";
+        break;
+      case "yEnd":
+        scaleYEnd = { x: point.x, y: point.y };
+        break;
+      default:
+        break;
+    }
+    if (!skipAdvance) {
+      scalePendingTarget = nextTarget;
+    }
+    updateScaleStatus();
+  }
+
+  function getFrameRangeValue(){
+    if (!frameRangeInput) return DEFAULT_FRAME_RANGE;
+    const raw = parseInt(frameRangeInput.value, 10);
+    if (!Number.isFinite(raw)) return DEFAULT_FRAME_RANGE;
+    return clamp(raw, 0, MAX_FRAME_RANGE);
+  }
+
+  function getScaleFactors(){
+    const lenXmm = parseFloat(scaleXLengthInput?.value ?? "");
+    const lenYmm = parseFloat(scaleYLengthInput?.value ?? "");
+
+    const vecX = (scaleXStart && scaleXEnd)
+      ? { x: scaleXEnd.x - scaleXStart.x, y: scaleXEnd.y - scaleXStart.y }
+      : null;
+    const vecY = (scaleYStart && scaleYEnd)
+      ? { x: scaleYEnd.x - scaleYStart.x, y: scaleYEnd.y - scaleYStart.y }
+      : null;
+
+    const lenVec = (v) => v ? Math.hypot(v.x, v.y) : 0;
+    const norm = (v) => {
+      const len = lenVec(v);
+      if (!len) return null;
+      return { x: v.x / len, y: v.y / len };
+    };
+
+    const lenXpx = lenVec(vecX);
+    const lenYpx = lenVec(vecY);
+
+    const scaleX = (lenXpx > 0 && Number.isFinite(lenXmm) && lenXmm > 0) ? (lenXmm / lenXpx) : null;
+    const scaleY = (lenYpx > 0 && Number.isFinite(lenYmm) && lenYmm > 0) ? (lenYmm / lenYpx) : null;
+
+    const dirX = norm(vecX);
+    const dirY = norm(vecY);
+
+    const project = (pt, origin, dir) => {
+      if (!pt || !origin || !dir) return null;
+      const vx = pt.x - origin.x;
+      const vy = pt.y - origin.y;
+      return vx * dir.x + vy * dir.y;
+    };
+
+    return {
+      scaleX,
+      scaleY,
+      lenXpx,
+      lenYpx,
+      lenXmm,
+      lenYmm,
+      dirX,
+      dirY,
+      projectX: (pt) => project(pt, scaleXStart, dirX),
+      projectY: (pt) => project(pt, scaleYStart, dirY)
+    };
+  }
+
+  function computeMmOffsets(projectX, projectY, scaleX, scaleY){
+    let minX = Infinity;
+    let minY = Infinity;
+    if (typeof projectX === "function" && typeof projectY === "function" && Number.isFinite(scaleX) && Number.isFinite(scaleY)) {
+      data.forEach((d) => {
+        if (!d) return;
+        const axProj = d.A ? projectX(d.A) : null;
+        const ayProj = d.A ? projectY(d.A) : null;
+        const bxProj = d.B ? projectX(d.B) : null;
+        const byProj = d.B ? projectY(d.B) : null;
+        const ax = axProj != null ? axProj * scaleX : null;
+        const ay = ayProj != null ? ayProj * scaleY : null;
+        const bx = bxProj != null ? bxProj * scaleX : null;
+        const by = byProj != null ? byProj * scaleY : null;
+        if (ax != null && Number.isFinite(ax)) minX = Math.min(minX, ax);
+        if (bx != null && Number.isFinite(bx)) minX = Math.min(minX, bx);
+        if (ay != null && Number.isFinite(ay)) minY = Math.min(minY, ay);
+        if (by != null && Number.isFinite(by)) minY = Math.min(minY, by);
+      });
+    }
+    if (!Number.isFinite(minX)) minX = 0;
+    if (!Number.isFinite(minY)) minY = 0;
+    return { minX, minY };
+  }
+
+  function hasValidScale(){
+    const { scaleX, scaleY } = getScaleFactors();
+    return Number.isFinite(scaleX) && scaleX > 0 && Number.isFinite(scaleY) && scaleY > 0;
+  }
+
+  function formatScaleInfo(label, start, end, lenMm, lenPx, scale){
+    if (!start || !end) return `${label}: 未設定`;
+    const px = lenPx ?? 0;
+    const mm = Number.isFinite(lenMm) ? lenMm : null;
+    if (!px) return `${label}: 2点を設定してください`;
+    if (!mm || mm <= 0) return `${label}: |v|=${fmt(px, 3)}px, mm未入力`;
+    const scl = Number.isFinite(scale) && scale > 0 ? scale : (mm / px);
+    return `${label}: |v|=${fmt(px, 3)}px, mm=${fmt(mm, 3)} ⇒ ${fmt(scl, 4)} mm/px`;
+  }
+
+  function updateScaleStatus(){
+    const { lenXpx, lenYpx, lenXmm, lenYmm, scaleX, scaleY } = getScaleFactors();
+    if (scaleXInfo) scaleXInfo.textContent = formatScaleInfo("X軸", scaleXStart, scaleXEnd, lenXmm, lenXpx, scaleX);
+    if (scaleYInfo) scaleYInfo.textContent = formatScaleInfo("Y軸", scaleYStart, scaleYEnd, lenYmm, lenYpx, scaleY);
+    if (resetScaleBtn) resetScaleBtn.disabled = !(scaleXStart || scaleXEnd || scaleYStart || scaleYEnd);
+    if (scaleStatusLabel) {
+      if (scalePendingTarget) {
+        const label = { xStart: "X軸の始点", xEnd: "X軸の終点", yStart: "Y軸の始点", yEnd: "Y軸の終点" }[scalePendingTarget] || "";
+        scaleStatusLabel.textContent = `${label}をプレビュー上でクリックしてください。`;
+      } else if (Number.isFinite(scaleX) && Number.isFinite(scaleY) && scaleX > 0 && scaleY > 0) {
+        scaleStatusLabel.textContent = `スケールOK: X=${fmt(scaleX, 4)} mm/px, Y=${fmt(scaleY, 4)} mm/px（ドラッグで調整できます）`;
+      } else {
+        scaleStatusLabel.textContent = "X軸・Y軸の2点と実長を設定してください。";
+      }
+    }
+    if (scaleXStartBtn) scaleXStartBtn.classList.toggle("pending", scalePendingTarget === "xStart");
+    if (scaleXEndBtn) scaleXEndBtn.classList.toggle("pending", scalePendingTarget === "xEnd");
+    if (scaleYStartBtn) scaleYStartBtn.classList.toggle("pending", scalePendingTarget === "yStart");
+    if (scaleYEndBtn) scaleYEndBtn.classList.toggle("pending", scalePendingTarget === "yEnd");
+  }
+
+  function updateFrameRangeUi(){
+    if (!makeSetBtn) return;
+    const range = getFrameRangeValue();
+    const total = range * 2 + 1;
+    if (frameRangeInput && frameRangeInput.value !== String(range)) {
+      frameRangeInput.value = String(range);
+    }
+    makeSetBtn.textContent = `フレームセット生成（-${range} … +${range}｜計${total}）`;
+  }
+
+  function getCaptureFpsValue(){
+    const v = parseFloat(captureFpsInput.value);
+    return (Number.isFinite(v) && v > 0) ? v : 1;
+  }
+
+  function getVideoFpsValue(){
+    const v = parseFloat(videoFpsInput.value);
+    const fallback = getCaptureFpsValue();
+    return (Number.isFinite(v) && v > 0) ? v : fallback;
+  }
+
+  function videoToReal(time){
+    const capture = getCaptureFpsValue();
+    const videoFps = getVideoFpsValue();
+    return time * (videoFps / capture);
+  }
+
+  function frameIndexToReal(idx){
+    return idx / getCaptureFpsValue();
+  }
+
+  function frameIndexToVideo(idx){
+    return idx / getVideoFpsValue();
+  }
+
+  function buildFrameData(index){
+    const offset = frameOffsets[index] ?? 0;
+    const frameIndex = frameIndices[index] ?? null;
+    const tVideo = frameTimes[index] ?? 0;
+    return {
+      frameIndex,
+      offset,
+      tVideo,
+      tReal: null,
+      A: null,
+      B: null
+    };
+  }
+
+  function getAbsRealTimeForIndex(index){
+    const offset = frameOffsets[index];
+    const hasOffset = Number.isFinite(offset);
+    const collisionReal = collisionFrameIndex != null ? frameIndexToReal(collisionFrameIndex) : 0;
+    if (hasOffset) {
+      return collisionReal + offset / getCaptureFpsValue();
+    }
+    const tVideo = frameTimes[index];
+    return Number.isFinite(tVideo) ? videoToReal(tVideo) : NaN;
+  }
+
+  function getRelRealTimeForIndex(index){
+    const absReal = getAbsRealTimeForIndex(index);
+    if (!Number.isFinite(absReal)) return NaN;
+    if (tZeroMode.value === "collision" && collisionFrameIndex != null){
+      const collisionReal = frameIndexToReal(collisionFrameIndex);
+      return absReal - collisionReal;
+    }
+    return absReal;
+  }
+
+  function sourceToDisplay(x, y){
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !dim.w || !dim.h) {
+      return { x: NaN, y: NaN };
+    }
+    const { rotate, flipX, flipY } = getTransformSettings();
+    const { w: viewW, h: viewH } = getDisplayDimensions();
+    if (!viewW || !viewH) {
+      return { x: NaN, y: NaN };
+    }
+    const sx = flipX ? -1 : 1;
+    const sy = flipY ? -1 : 1;
+    const theta = (rotate * Math.PI) / 180;
+    const cx = dim.w / 2;
+    const cy = dim.h / 2;
+    const centeredX = x - cx;
+    const centeredY = y - cy;
+    const rotX = Math.cos(theta) * centeredX - Math.sin(theta) * centeredY;
+    const rotY = Math.sin(theta) * centeredX + Math.cos(theta) * centeredY;
+    return {
+      x: rotX * sx + (viewW / 2),
+      y: rotY * sy + (viewH / 2)
+    };
+  }
+
+  function displayToSource(dx, dy){
+    const { w: viewW, h: viewH } = getDisplayDimensions();
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) || !viewW || !viewH || !dim.w || !dim.h) {
+      return { x: NaN, y: NaN };
+    }
+    const { rotate, flipX, flipY } = getTransformSettings();
+    const theta = (rotate * Math.PI) / 180;
+    const cosT = Math.cos(theta);
+    const sinT = Math.sin(theta);
+    const centeredX = dx - (viewW / 2);
+    const centeredY = dy - (viewH / 2);
+    const sx = flipX ? -1 : 1;
+    const sy = flipY ? -1 : 1;
+    const unscaledX = centeredX * sx;
+    const unscaledY = centeredY * sy;
+    const invRotX = cosT * unscaledX + sinT * unscaledY;
+    const invRotY = -sinT * unscaledX + cosT * unscaledY;
+    const srcCenteredX = invRotX;
+    const srcCenteredY = invRotY;
+    const srcX = srcCenteredX + (dim.w / 2);
+    const srcY = srcCenteredY + (dim.h / 2);
+    return {
+      x: clamp(srcX, 0, dim.w),
+      y: clamp(srcY, 0, dim.h)
+    };
+  }
+
+  function clamp(value, min, max){
+    return Math.min(Math.max(value, min), max);
+  }
+
+  function ensureFrameRender(){
+    if (!dim.w || !dim.h) return null;
+    if (!video || video.readyState < 2) return null;
+    if (frameCanvas.width !== dim.w || frameCanvas.height !== dim.h){
+      frameCanvas.width = dim.w;
+      frameCanvas.height = dim.h;
+    }
+    frameCtx.drawImage(video, 0, 0, dim.w, dim.h);
+    renderDisplayFrame();
+    return frameCtx;
+  }
+
+  function ensureFrameData(index){
+    if (!data[index]) data[index] = buildFrameData(index);
+    return data[index];
+  }
+
+  function captureFramePatch(x, y, radius = PATCH_RADIUS, ctx){
+    if (!dim.w || !dim.h) return null;
+    const context = ctx || ensureFrameRender();
+    if (!context) return null;
+    let size = Math.max(3, radius * 2 + 1);
+    size = Math.min(size, Math.min(dim.w, dim.h));
+    if (size % 2 === 0) size = Math.max(3, size - 1);
+    const half = Math.floor(size / 2);
+    let left = Math.round(x) - half;
+    let top = Math.round(y) - half;
+    left = clamp(left, 0, Math.max(0, dim.w - size));
+    top = clamp(top, 0, Math.max(0, dim.h - size));
+    const imageData = context.getImageData(left, top, size, size);
+    return {
+      data: new Uint8ClampedArray(imageData.data),
+      w: size,
+      h: size,
+      radius: half,
+      centerX: left + half,
+      centerY: top + half
+    };
+  }
+
+  function attachPatch(mark, patch){
+    if (!mark || !patch) return;
+    Object.defineProperty(mark, "_patch", {
+      value: patch,
+      enumerable: false,
+      writable: true,
+      configurable: true
+    });
+  }
+
+  function setMark(index, objKey, x, y, opts = {}){
+    const ctx = opts.ctx || ensureFrameRender();
+    const entry = ensureFrameData(index);
+    if (!ctx || !entry) return null;
+    const patch = captureFramePatch(x, y, opts.radius ?? PATCH_RADIUS, ctx);
+    if (!patch) return null;
+    const mark = { x: patch.centerX, y: patch.centerY };
+    attachPatch(mark, patch);
+    entry[objKey] = mark;
+    if (Array.isArray(trails[objKey])) {
+      trails[objKey][index] = { x: mark.x, y: mark.y };
+    }
+    if (Array.isArray(trails.M)) {
+      const other = objKey === "A" ? entry.B : entry.A;
+      if (entry.A && entry.B) {
+        trails.M[index] = {
+          x: (entry.A.x + entry.B.x) / 2,
+          y: (entry.A.y + entry.B.y) / 2
+        };
+      } else {
+        trails.M[index] = null;
+      }
+    }
+    return mark;
+  }
+
+  function maybeAutoAdvance(idx = currentIdx){
+    if (!autoNext || !autoNext.checked) return;
+    if (idx == null || idx < 0 || idx >= frameTimes.length - 1) return;
+    const entry = data[idx];
+    if (!entry || !entry.A || !entry.B) return;
+    setTimeout(() => {
+      if (currentIdx === idx) {
+        seekToIndex(idx + 1);
+      }
+    }, 0);
+  }
+
+  function findReferenceMark(index, objKey){
+    for (let j = index - 1; j >= 0; j--){
+      const entry = data[j];
+      const mark = entry?.[objKey];
+      if (mark && mark._patch) {
+        return mark;
+      }
+    }
+    return null;
+  }
+
+  function findBestMatch(referenceMark, patch, ctx, options = {}){
+    if (!referenceMark || !patch || !ctx) return null;
+    if (!dim.w || !dim.h) return null;
+    const radius = options.radius ?? SEARCH_RADIUS;
+    const step = options.step ?? 1;
+    const w = patch.w;
+    const h = patch.h;
+    const halfW = Math.floor(w / 2);
+    const halfH = Math.floor(h / 2);
+    const guessX = referenceMark.x;
+    const guessY = referenceMark.y;
+    const minLeft = clamp(Math.round(guessX) - halfW - radius, 0, Math.max(0, dim.w - w));
+    const maxLeft = clamp(Math.round(guessX) - halfW + radius, 0, Math.max(0, dim.w - w));
+    const minTop = clamp(Math.round(guessY) - halfH - radius, 0, Math.max(0, dim.h - h));
+    const maxTop = clamp(Math.round(guessY) - halfH + radius, 0, Math.max(0, dim.h - h));
+    const searchW = (maxLeft - minLeft) + w;
+    const searchH = (maxTop - minTop) + h;
+    if (searchW <= 0 || searchH <= 0) return null;
+    const region = ctx.getImageData(minLeft, minTop, searchW, searchH);
+    const src = region.data;
+
+    let bestScore = Infinity;
+    let bestLeft = null;
+    let bestTop = null;
+
+    for (let top = minTop; top <= maxTop; top += step) {
+      const ty = top - minTop;
+      for (let left = minLeft; left <= maxLeft; left += step) {
+        const tx = left - minLeft;
+        let score = 0;
+        for (let py = 0; py < h; py++) {
+          let srcIndex = ((ty + py) * searchW + tx) * 4;
+          const patchRow = py * w * 4;
+          for (let px = 0; px < w; px++) {
+            const patchIndex = patchRow + px * 4;
+            const dr = src[srcIndex] - patch.data[patchIndex];
+            const dg = src[srcIndex + 1] - patch.data[patchIndex + 1];
+            const db = src[srcIndex + 2] - patch.data[patchIndex + 2];
+            score += dr * dr + dg * dg + db * db;
+            if (score >= bestScore) break;
+            srcIndex += 4;
+          }
+          if (score >= bestScore) break;
+        }
+        if (score < bestScore) {
+          bestScore = score;
+          bestLeft = left;
+          bestTop = top;
+        }
+      }
+    }
+
+    if (bestLeft == null) return null;
+    const pixels = w * h * 3;
+    const rms = Math.sqrt(bestScore / pixels);
+    if (!Number.isFinite(rms) || rms > (options.maxRms ?? AUTO_TRACK_MAX_RMS)) return null;
+
+    return {
+      x: bestLeft + halfW,
+      y: bestTop + halfH,
+      rms,
+      score: bestScore
+    };
+  }
+
+  function autoTrackFrame(index){
+    if (!autoTrackToggle || !autoTrackToggle.checked) return false;
+    if (index == null || index <= 0 || !frameTimes.length) return false;
+    if (video.readyState < 2) return false;
+    const ctx = ensureFrameRender();
+    if (!ctx) return false;
+    const entry = ensureFrameData(index);
+    let updated = false;
+
+    ["A", "B"].forEach((objKey) => {
+      if (entry[objKey]) return;
+      const reference = findReferenceMark(index, objKey);
+      if (!reference || !reference._patch) return;
+      const patchRadius = reference._patch.radius ?? PATCH_RADIUS;
+      const match = findBestMatch(reference, reference._patch, ctx, { radius: Math.max(SEARCH_RADIUS, patchRadius * 3) });
+      if (!match) return;
+      const mark = setMark(index, objKey, match.x, match.y, { ctx, radius: patchRadius });
+      if (mark) updated = true;
+    });
+
+    return updated;
+  }
+
+  function resizeCanvases(){
+    const W = video.videoWidth || dim.w || 1280;
+    const H = video.videoHeight || dim.h || 720;
+    dim.w = W;
+    dim.h = H;
+  cachedTransform = null;
+    const { w: viewW, h: viewH } = getDisplayDimensions();
+    if (videoCanvas) {
+      videoCanvas.width = viewW || 1;
+      videoCanvas.height = viewH || 1;
+      videoCanvas.style.width = "100%";
+      videoCanvas.style.height = "100%";
+    }
+    overlay.width = viewW || 1;
+    overlay.height = viewH || 1;
+    overlay.style.width = "100%";
+    overlay.style.height = "100%";
+    hit.width = viewW || 1;
+    hit.height = viewH || 1;
+    hit.style.width = "100%";
+    hit.style.height = "100%";
+    if (videoWrap && viewW && viewH) {
+      videoWrap.style.aspectRatio = `${viewW} / ${viewH}`;
+    }
+    renderDisplayFrame();
+    drawOverlay();
+  }
+
+  function clearAll(){
+    collisionTime = null;
+    collisionFrameIndex = null;
+    frameTimes = [];
+    frameIndices = [];
+    frameOffsets = [];
+    currentIdx = -1;
+    data = [];
+    clearTrails();
+    resetScale();
+    toastBadge(collisionInfo, "未設定");
+    toastBadge(setInfo, "未作成");
+    updateUiState();
+    drawOverlay();
+  }
+
+  function updateUiState(){
+    updateFrameRangeUi();
+    updateScaleStatus();
+    const captureFps = getCaptureFpsValue();
+    const haveVideo = video.src && video.readyState >= 1;
+    setEnabled(markCollisionBtn, fileInput.files && fileInput.files.length > 0);
+    setEnabled(makeSetBtn, haveVideo && collisionFrameIndex != null && captureFps > 0 && hasValidScale());
+
+  const haveSet = frameTimes.length > 0;
+    setEnabled(prevBtn, haveSet && currentIdx > 0);
+    setEnabled(nextBtn, haveSet && currentIdx >= 0 && currentIdx < frameTimes.length - 1);
+    setEnabled(resetFrameBtn, haveSet && currentIdx >= 0);
+
+    const haveAnyMarks = data.some(d => d && (d.A || d.B));
+    setEnabled(exportCsvBtn, haveSet && haveAnyMarks);
+    setEnabled(exportCsvWideBtn, haveSet && haveAnyMarks);
+    setEnabled(exportJsonBtn, haveSet);
+
+    idxLabel.textContent = haveSet ? `${currentIdx + 1}` : "-";
+    countLabel.textContent = haveSet ? `${frameTimes.length}` : "-";
+
+    if (haveSet && currentIdx >= 0) {
+      const relReal = getRelRealTimeForIndex(currentIdx);
+      const absReal = getAbsRealTimeForIndex(currentIdx);
+      relTimeLabel.textContent = Number.isFinite(relReal) ? fmt(relReal) : "-";
+      absTimeLabel.textContent = Number.isFinite(absReal) ? fmt(absReal) : "-";
+    } else {
+      relTimeLabel.textContent = "-";
+      absTimeLabel.textContent = "-";
+    }
+
+    // Update slider - enable when video is loaded OR when frames are set
+    if (haveSet) {
+      setEnabled(frameSlider, true);
+      setEnabled(sliderPrev, currentIdx > 0);
+      setEnabled(sliderNext, currentIdx < frameTimes.length - 1);
+    frameSlider.max = frameTimes.length - 1;
+    frameSlider.value = Math.max(0, currentIdx);
+    const absReal = currentIdx >= 0 ? getAbsRealTimeForIndex(currentIdx) : NaN;
+    const absVideo = currentIdx >= 0 ? frameTimes[currentIdx] : NaN;
+    const frameLabel = currentIdx >= 0 ? `Frame ${currentIdx + 1}/${frameTimes.length}` : `Frame -/${frameTimes.length}`;
+    sliderLabel.textContent = `${frameLabel} ｜ 撮影t=${Number.isFinite(absReal) ? fmt(absReal, 3) : "-"}s (動画t=${Number.isFinite(absVideo) ? fmt(absVideo, 3) : "-"}s)`;
+    } else if (haveVideo && video.duration > 0) {
+      setEnabled(frameSlider, true);
+      setEnabled(sliderPrev, true);
+      setEnabled(sliderNext, true);
+      frameSlider.max = 1000; // Use 1000 steps for smooth scrubbing
+      frameSlider.value = video.duration ? (video.currentTime / video.duration) * 1000 : 0;
+      const videoT = video.currentTime;
+      const realT = videoToReal(videoT);
+      const realDuration = video.duration ? videoToReal(video.duration) : NaN;
+      sliderLabel.textContent = `撮影t ≈ ${Number.isFinite(realT) ? fmt(realT, 3) : "-"}s / ${Number.isFinite(realDuration) ? fmt(realDuration, 3) : "-"}s ｜ 動画t=${Number.isFinite(videoT) ? fmt(videoT, 3) : "-"}s`;
+    } else {
+      setEnabled(frameSlider, false);
+      setEnabled(sliderPrev, false);
+      setEnabled(sliderNext, false);
+      frameSlider.max = 0;
+      frameSlider.value = 0;
+      sliderLabel.textContent = "-";
+    }
+  }
+
+  function seekToIndex(i){
+    if (i < 0 || i >= frameTimes.length) return;
+    currentIdx = i;
+    const t = frameTimes[i];
+    if (!Number.isFinite(t)) return;
+    video.pause();
+    const onSeeked = () => {
+      video.removeEventListener("seeked", onSeeked);
+      const tracked = autoTrackFrame(currentIdx);
+      drawOverlay();
+      updateUiState();
+      if (tracked) {
+        maybeAutoAdvance(currentIdx);
+      }
+    };
+    video.addEventListener("seeked", onSeeked);
+    // small epsilon helps force a frame change in some browsers
+    const duration = Number.isFinite(video.duration) ? video.duration : t;
+    video.currentTime = Math.min(Math.max(0, t + 1e-7), duration);
+  }
+
+  function drawScaleGuides(ctx){
+    const canvasWidth = ctx.canvas?.width ?? overlay.width ?? 0;
+    const renderedWidth = ctx.canvas?.getBoundingClientRect?.().width;
+    const viewportWidth = typeof window !== "undefined"
+      ? (window.innerWidth || document.documentElement?.clientWidth || renderedWidth || canvasWidth)
+      : (renderedWidth || canvasWidth);
+    const baseWidth = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : canvasWidth;
+    const maxResponsiveWidth = 768;
+    const minResponsiveWidth = 512;
+  const fontAtMax = 38.4;
+  const fontAtMin = 47.9;
+    const smallDisplay = baseWidth > 0 && baseWidth <= maxResponsiveWidth;
+    const responsiveFont = (() => {
+      if (baseWidth <= 0) return fontAtMax;
+      const clamped = Math.min(Math.max(baseWidth, minResponsiveWidth), maxResponsiveWidth);
+      const ratio = (clamped - minResponsiveWidth) / (maxResponsiveWidth - minResponsiveWidth);
+      return fontAtMin * (1 - ratio) + fontAtMax * ratio;
+    })();
+    const markerFontSize = smallDisplay ? responsiveFont : 20;
+    const markerOutlineWidth = smallDisplay ? Math.max(2, markerFontSize / 6) : 3;
+    const lineFontSize = smallDisplay ? responsiveFont : 21;
+    const lineOutlineWidth = smallDisplay ? Math.max(2, lineFontSize / 6) : 4;
+    const drawMarker = (pt, color, label) => {
+      if (!pt) return;
+      ctx.save();
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 5, 0, Math.PI * 2);
+      ctx.fill();
+      if (label) {
+    ctx.font = `${markerFontSize}px system-ui, -apple-system, Segoe UI, sans-serif`;
+    ctx.lineWidth = markerOutlineWidth;
+    ctx.strokeStyle = "rgba(0,0,0,0.85)";
+    ctx.strokeText(label, pt.x + 6, pt.y - 6);
+    ctx.fillText(label, pt.x + 6, pt.y - 6);
+      }
+      ctx.restore();
+    };
+
+    const drawLine = (start, end, color, label) => {
+      if (!start || !end) return;
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(start.x, start.y);
+      ctx.lineTo(end.x, end.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      drawMarker(start, color, label ? `${label}始点` : "");
+      drawMarker(end, color, label ? `${label}終点` : "");
+      if (label) {
+        const midX = (start.x + end.x) / 2;
+        const midY = (start.y + end.y) / 2;
+        ctx.fillStyle = color;
+  ctx.font = `${lineFontSize}px system-ui, -apple-system, Segoe UI, sans-serif`;
+  ctx.lineWidth = lineOutlineWidth;
+  ctx.strokeStyle = "rgba(0,0,0,0.85)";
+  ctx.strokeText(label, midX + 6, midY - 6);
+  ctx.fillText(label, midX + 6, midY - 6);
+      }
+      ctx.restore();
+    };
+
+    const xStart = scalePointToDisplay(scaleXStart);
+    const xEnd = scalePointToDisplay(scaleXEnd);
+    const yStart = scalePointToDisplay(scaleYStart);
+    const yEnd = scalePointToDisplay(scaleYEnd);
+
+    drawMarker(xStart, "#ffb86c", "X始点");
+    drawMarker(yStart, "#9ece6a", "Y始点");
+
+    drawLine(xStart, xEnd, "#ffb86c", "X");
+    drawLine(yStart, yEnd, "#9ece6a", "Y");
+  }
+
+  function drawTrails(ctx){
+    if (!ctx || !showTrailsToggle?.checked) return;
+    // Draw polylines for consecutive recorded positions when trails are enabled.
+    const alpha = Math.min(Math.max(TRAIL_ALPHA, 0), 1);
+    const midpointEnabled = !!showMidpointToggle?.checked;
+    const sequences = [
+      { key: "A", color: COLORS.A },
+      { key: "B", color: COLORS.B }
+    ];
+    if (midpointEnabled) {
+      sequences.push({ key: "M", color: MIDPOINT_COLOR });
+    }
+    sequences.forEach(({ key, color }) => {
+      const pts = trails?.[key];
+      if (!Array.isArray(pts) || pts.length === 0) return;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      let haveSegment = false;
+      let tracing = false;
+      for (let i = 0; i < pts.length; i++) {
+        const pt = pts[i];
+        if (!pt) {
+          tracing = false;
+          continue;
+        }
+        const disp = sourceToDisplay(pt.x, pt.y);
+        if (!Number.isFinite(disp.x) || !Number.isFinite(disp.y)) {
+          tracing = false;
+          continue;
+        }
+        if (!tracing) {
+          ctx.moveTo(disp.x, disp.y);
+          tracing = true;
+        } else {
+          ctx.lineTo(disp.x, disp.y);
+          haveSegment = true;
+        }
+      }
+      if (haveSegment) {
+        ctx.stroke();
+      }
+      ctx.restore();
+    });
+  }
+
+  function drawOverlay(){
+    renderDisplayFrame();
+    const ctx = overlay.getContext("2d");
+    ctx.clearRect(0,0,overlay.width, overlay.height);
+
+    drawScaleGuides(ctx);
+    drawTrails(ctx);
+
+    // Marks
+    const d = data[currentIdx];
+    const midpointEnabled = !!showMidpointToggle?.checked;
+    if (midpointEnabled && d?.A && d?.B) {
+      const mid = {
+        x: (d.A.x + d.B.x) / 2,
+        y: (d.A.y + d.B.y) / 2
+      };
+      drawPoint(ctx, mid, MIDPOINT_COLOR, "M");
+    }
+    if (d){
+      ["A","B"].forEach(k => {
+        if (d[k]) drawPoint(ctx, d[k], COLORS[k], k);
+      });
+    }
+
+    // frame index text
+    ctx.save();
+    ctx.fillStyle = "rgba(0,0,0,0.5)";
+    ctx.fillRect(8,8,300,66);
+    ctx.fillStyle = "#fff";
+    ctx.font = "16px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    const idxText = (currentIdx>=0)? `Frame ${currentIdx+1}/${frameTimes.length}` : "Frame -/-";
+    const relReal = (currentIdx>=0)? getRelRealTimeForIndex(currentIdx) : NaN;
+    const absReal = (currentIdx>=0)? getAbsRealTimeForIndex(currentIdx) : NaN;
+    const absVideo = (currentIdx>=0)? frameTimes[currentIdx] : NaN;
+    const offset = (currentIdx>=0)? frameOffsets[currentIdx] : null;
+    ctx.fillText(idxText, 16, 32);
+    const relText = Number.isFinite(relReal) ? fmt(relReal, 4) : "-";
+    const absRealText = Number.isFinite(absReal) ? fmt(absReal, 4) : "-";
+    const absVideoText = Number.isFinite(absVideo) ? fmt(absVideo, 4) : "-";
+    const offsetText = (offset !== null && offset !== undefined) ? `Δframe=${offset}` : "";
+    ctx.fillText(`t_real_rel=${relText}s  t_real_abs=${absRealText}s`, 16, 52);
+    ctx.fillText(`動画t=${absVideoText}s ${offsetText}`, 16, 72);
+    ctx.restore();
+  }
+
+  function drawPoint(ctx, mark, color, label){
+    if (!mark) return;
+    const pos = sourceToDisplay(mark.x, mark.y);
+    if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return;
+    const x = pos.x;
+    const y = pos.y;
+    const r = 6;
+    const canvasWidth = ctx.canvas?.width ?? overlay.width ?? 0;
+    const renderedWidth = ctx.canvas?.getBoundingClientRect?.().width;
+    const viewportWidth = typeof window !== "undefined"
+      ? (window.innerWidth || document.documentElement?.clientWidth || renderedWidth || canvasWidth)
+      : (renderedWidth || canvasWidth);
+    const baseWidth = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : canvasWidth;
+    const maxResponsiveWidth = 768;
+    const minResponsiveWidth = 512;
+  const fontAtMax = 38.4;
+  const fontAtMin = 47.9;
+    const smallDisplay = baseWidth > 0 && baseWidth <= maxResponsiveWidth;
+    const responsiveFont = (() => {
+      if (baseWidth <= 0) return fontAtMax;
+      const clamped = Math.min(Math.max(baseWidth, minResponsiveWidth), maxResponsiveWidth);
+      const ratio = (clamped - minResponsiveWidth) / (maxResponsiveWidth - minResponsiveWidth);
+      return fontAtMin * (1 - ratio) + fontAtMax * ratio;
+    })();
+    const markFontSize = smallDisplay ? responsiveFont : 14;
+    ctx.save();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = "rgba(0,0,0,0.35)";
+    ctx.beginPath(); ctx.arc(x, y, r+3, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x-10, y); ctx.lineTo(x+10, y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x, y-10); ctx.lineTo(x, y+10); ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.font = `bold ${markFontSize}px system-ui, -apple-system, Segoe UI, Roboto, sans-serif`;
+    ctx.fillText(label, x + 10, y - 10);
+    ctx.restore();
+  }
+
+  function clientToCanvas(e){
+    const rect = hit.getBoundingClientRect();
+    if (!rect.width || !rect.height) {
+      return { x: NaN, y: NaN };
+    }
+    const normX = (e.clientX - rect.left) / rect.width;
+    const normY = (e.clientY - rect.top) / rect.height;
+    const { w: viewW, h: viewH } = getDisplayDimensions();
+    const dx = normX * (viewW || 0);
+    const dy = normY * (viewH || 0);
+    return displayToSource(dx, dy);
+  }
+
+  function clientToDisplay(e){
+    const rect = hit.getBoundingClientRect();
+    if (!rect.width || !rect.height) {
+      return { x: NaN, y: NaN };
+    }
+    const normX = (e.clientX - rect.left) / rect.width;
+    const normY = (e.clientY - rect.top) / rect.height;
+    const { w: viewW, h: viewH } = getDisplayDimensions();
+    return {
+      x: normX * (viewW || 0),
+      y: normY * (viewH || 0)
+    };
+  }
+
+  function handlePointerTap(e){
+    const p = clientToCanvas(e);
+    if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) {
+      return;
+    }
+    if (scalePendingTarget) {
+      setScalePoint(scalePendingTarget, p);
+      drawOverlay();
+      updateUiState();
+      return;
+    }
+    if (scalePendingTarget === null && !hasValidScale()) {
+      // スケール未設定時の誤操作防止（通知のみ）
+      updateScaleStatus();
+    }
+    if (currentIdx < 0) return;
+    const mark = setMark(currentIdx, activeObj, p.x, p.y);
+    if (!mark) return;
+    drawOverlay();
+    updateUiState();
+    maybeAutoAdvance(currentIdx);
+  }
+
+  function handlePointerDown(e){
+    if (scalePendingTarget) {
+      handlePointerTap(e);
+      return;
+    }
+    const displayPt = clientToDisplay(e);
+    const hitTarget = findScaleHandleHit(displayPt);
+    if (hitTarget) {
+      e.preventDefault();
+      scaleDragTarget = hitTarget;
+      scaleDragPointerId = e.pointerId;
+      if (typeof hit.setPointerCapture === "function") {
+        try { hit.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      }
+      const pt = clientToCanvas(e);
+      if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
+        setScalePoint(scaleDragTarget, pt, { skipAdvance: true });
+        drawOverlay();
+        updateUiState();
+      }
+      return;
+    }
+    handlePointerTap(e);
+  }
+
+  function handlePointerMove(e){
+    if (scaleDragPointerId == null || e.pointerId !== scaleDragPointerId) return;
+    const pt = clientToCanvas(e);
+    if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
+    setScalePoint(scaleDragTarget, pt, { skipAdvance: true });
+    drawOverlay();
+    updateUiState();
+  }
+
+  function handlePointerUp(e){
+    if (scaleDragPointerId == null || e.pointerId !== scaleDragPointerId) return;
+    if (typeof hit.releasePointerCapture === "function") {
+      try { hit.releasePointerCapture(scaleDragPointerId); } catch (err) { /* ignore */ }
+    }
+    scaleDragTarget = null;
+    scaleDragPointerId = null;
+  }
+
+  // Keyboard shortcuts
+  document.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+    if (e.target && ["INPUT","TEXTAREA"].includes(e.target.tagName)) return;
+    if (e.key === "1"){ activeObj = "A"; radioA[0].checked = true; }
+    if (e.key === "2"){ activeObj = "B"; radioA[1].checked = true; }
+    if (e.key === "ArrowLeft"){ e.preventDefault(); if (currentIdx>0) seekToIndex(currentIdx-1); }
+    if (e.key === "ArrowRight" || e.key === "Enter"){ e.preventDefault(); if (currentIdx < frameTimes.length - 1) seekToIndex(currentIdx+1); }
+    drawOverlay();
+  });
+
+  radioA.forEach(r => r.addEventListener("change", () => {
+    activeObj = $$("input[name='activeObj']:checked")[0].value;
+    drawOverlay();
+  }));
+
+  // Video handling
+  fileInput.addEventListener("change", () => {
+    const f = fileInput.files?.[0];
+    if (!f) return;
+    currentFile = f;
+    if (objectURL) URL.revokeObjectURL(objectURL);
+    objectURL = URL.createObjectURL(f);
+
+    const onFirstFrame = () => {
+      renderDisplayFrame();
+      drawOverlay();
+    };
+    video.addEventListener("loadeddata", onFirstFrame, { once: true });
+
+    video.src = objectURL;
+    video.load();
+    video.onloadedmetadata = () => {
+      let detectedFps = 0;
+      try {
+        const stream = video.captureStream ? video.captureStream() : (video.mozCaptureStream ? video.mozCaptureStream() : null);
+        const track = stream?.getVideoTracks?.()[0];
+        const settings = track?.getSettings?.();
+        if (settings && Number.isFinite(settings.frameRate) && settings.frameRate > 0) {
+          detectedFps = settings.frameRate;
+        }
+        stream?.getTracks?.().forEach(t => t.stop());
+      } catch(e) {
+        // ignore
+      }
+      if ((!detectedFps || !Number.isFinite(detectedFps)) && video.duration) {
+        try {
+          const quality = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : null;
+          const totalFrames = quality?.totalVideoFrames || video.webkitDecodedFrameCount || 0;
+          if (totalFrames > 0) detectedFps = totalFrames / video.duration;
+        } catch(e) {
+          // ignore
+        }
+      }
+      if (!detectedFps || !Number.isFinite(detectedFps)) detectedFps = 30;
+      videoFpsInput.value = (Math.round(detectedFps * 100) / 100).toString();
+      resizeCanvases();
+      clearAll();
+      setEnabled(markCollisionBtn, true);
+      updateUiState();
+      ensureFirstFramePreview();
+    };
+  });
+
+  window.addEventListener("resize", resizeCanvases);
+
+  markCollisionBtn.addEventListener("click", () => {
+    const videoFps = getVideoFpsValue();
+    const rawTime = video.currentTime || 0;
+    const frameIdx = Math.max(0, Math.round(rawTime * videoFps));
+    collisionFrameIndex = frameIdx;
+    collisionTime = frameIndexToVideo(frameIdx);
+    if (Number.isFinite(collisionTime)) {
+      video.currentTime = collisionTime;
+    }
+    const realCollision = frameIndexToReal(frameIdx);
+    toastBadge(collisionInfo, `実t=${fmt(realCollision, 6)}s (動画t=${fmt(collisionTime ?? 0, 6)}s)`, "ok");
+    updateUiState();
+  });
+
+  makeSetBtn.addEventListener("click", async () => {
+    const captureFps = getCaptureFpsValue();
+    const videoFps = getVideoFpsValue();
+    if (!(captureFps > 0) || !(videoFps > 0)) { alert("撮影時FPSと動画自体のFPSを正しく入力してください。"); return; }
+    if (collisionFrameIndex == null) { alert("衝突フレームをマークしてください。"); return; }
+  if (!hasValidScale()) { alert("長さスケール（X軸・Y軸）を設定してください。"); return; }
+
+    // Warn if existing marks will be lost
+    const hasMarks = Array.isArray(data) && data.some(d => d && (d.A || d.B));
+    if (hasMarks) {
+      const ok = confirm("既存のマーク情報は消去されます。再生成してもよろしいですか？");
+      if (!ok) return;
+    }
+
+    const frameRange = getFrameRangeValue();
+    const frames = [];
+    const maxDuration = Number.isFinite(video.duration) ? video.duration : null;
+    for (let k = -frameRange; k <= frameRange; k++) {
+      const frameIdx = collisionFrameIndex + k;
+      if (frameIdx < 0) continue;
+      const videoTime = frameIndexToVideo(frameIdx);
+      if (maxDuration != null && (videoTime < -1e-6 || videoTime > maxDuration + 1e-6)) continue;
+      frames.push({ offset: k, frameIndex: frameIdx, videoTime });
+    }
+
+    frameTimes = frames.map(f => f.videoTime);
+    frameIndices = frames.map(f => f.frameIndex);
+    frameOffsets = frames.map(f => f.offset);
+
+    data = frames.map(f => ({
+      frameIndex: f.frameIndex,
+      offset: f.offset,
+      tVideo: f.videoTime,
+      tReal: null,
+      A: null,
+      B: null
+    }));
+    clearTrails();
+    initTrails(frames.length);
+
+    progBar.style.width = "0%";
+  const { scaleX, scaleY } = getScaleFactors();
+  const scaleSummary = (Number.isFinite(scaleX) && Number.isFinite(scaleY)) ? ` ｜ スケール ${fmt(scaleX, 4)} mm/px (X), ${fmt(scaleY, 4)} mm/px (Y)` : "";
+  toastBadge(setInfo, `${frameTimes.length}フレーム（前後${frameRange}）${scaleSummary}`, "ok");
+
+    if (frameTimes.length > 0) {
+      seekToIndex(0);
+    }
+    updateUiState();
+  });
+
+  prevBtn.addEventListener("click", () => { if (currentIdx>0) seekToIndex(currentIdx-1); });
+  nextBtn.addEventListener("click", () => { if (currentIdx<frameTimes.length-1) seekToIndex(currentIdx+1); });
+
+  // Slider controls
+  frameSlider.addEventListener("input", (e) => {
+    const val = parseInt(e.target.value);
+    if (frameTimes.length > 0) {
+      // Frame mode: seek to specific frame
+      if (val >= 0 && val < frameTimes.length) {
+        seekToIndex(val);
+      }
+    } else if (video.duration > 0) {
+      // Video mode: scrub through video timeline
+      const newTime = (val / 1000) * video.duration;
+      video.currentTime = newTime;
+      drawOverlay();
+      updateUiState();
+    }
+  });
+  
+  // 動画の画像が変わるまで撮影時フレームごとに進める
+  async function stepFrame(direction) {
+  const fps = getCaptureFpsValue();
+    const dt = 1 / fps;
+    const maxStep = 100; // 無限ループ防止
+    let count = 0;
+    // 現在の画像データ取得
+    const getFrameHash = () => {
+      const tempCanvas = document.createElement('canvas');
+      tempCanvas.width = video.videoWidth;
+      tempCanvas.height = video.videoHeight;
+      const ctx = tempCanvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
+      // 画像の一部だけで十分
+      const data = ctx.getImageData(0, 0, 32, 32).data;
+      let hash = 0;
+      for (let i = 0; i < data.length; i += 16) hash += data[i];
+      return hash;
+    };
+    let prevHash = getFrameHash();
+    let changed = false;
+    while (!changed && count < maxStep) {
+      let newTime = video.currentTime + direction * dt;
+      if (newTime < 0 || newTime > video.duration) break;
+      video.currentTime = newTime;
+      // シーク後の画像が描画されるまで待つ
+      await new Promise(res => video.addEventListener('seeked', res, { once: true }));
+      let newHash = getFrameHash();
+      if (newHash !== prevHash) changed = true;
+      prevHash = newHash;
+      count++;
+    }
+    drawOverlay();
+    updateUiState();
+  }
+
+  sliderPrev.addEventListener("click", async () => {
+    if (frameTimes.length > 0) {
+      if (currentIdx > 0) seekToIndex(currentIdx - 1);
+    } else if (video.duration > 0) {
+      await stepFrame(-1);
+    }
+  });
+  
+  sliderNext.addEventListener("click", async () => {
+    if (frameTimes.length > 0) {
+      if (currentIdx < frameTimes.length - 1) seekToIndex(currentIdx + 1);
+    } else if (video.duration > 0) {
+      await stepFrame(1);
+    }
+  });
+
+  resetFrameBtn.addEventListener("click", () => {
+    if (currentIdx<0) return;
+    const entry = ensureFrameData(currentIdx);
+    entry.A = null;
+    entry.B = null;
+    if (Array.isArray(trails.A)) trails.A[currentIdx] = null;
+    if (Array.isArray(trails.B)) trails.B[currentIdx] = null;
+    if (Array.isArray(trails.M)) trails.M[currentIdx] = null;
+    drawOverlay();
+    updateUiState();
+    if (autoTrackToggle && autoTrackToggle.checked) {
+      const tracked = autoTrackFrame(currentIdx);
+      if (tracked) {
+        drawOverlay();
+        updateUiState();
+        maybeAutoAdvance(currentIdx);
+      }
+    }
+  });
+
+  // Hit canvas for clicks and scale drag handles
+  hit.addEventListener("pointerdown", handlePointerDown);
+  hit.addEventListener("pointermove", handlePointerMove);
+  hit.addEventListener("pointerup", handlePointerUp);
+  hit.addEventListener("pointercancel", handlePointerUp);
+  hit.addEventListener("pointerleave", handlePointerUp);
+
+  // FPS estimation using requestVideoFrameCallback (if available)
+  if (estFpsBtn) estFpsBtn.addEventListener("click", async () => {
+    const supportsRVFC = "requestVideoFrameCallback" in HTMLVideoElement.prototype;
+    if (!supportsRVFC){
+      alert("このブラウザでは requestVideoFrameCallback が使えません。手動でFPSを入力してください。");
+      return;
+    }
+    if (!video.src){ alert("先に動画を読み込んでください。"); return; }
+
+    let samples = [];
+    let lastT = null;
+    let count = 0;
+    const maxSamples = 40;
+
+    const cb = (now, metadata) => {
+      if (!playingForEst) return;
+      const ts = metadata?.mediaTime ?? video.currentTime;
+      if (lastT != null){
+        const dt = ts - lastT;
+        if (dt > 0) { samples.push(dt); count++; progBar.style.width = `${Math.min(100, (count/maxSamples)*100)}%`; }
+      }
+      lastT = ts;
+      if (count < maxSamples) {
+        video.requestVideoFrameCallback(cb);
+      } else {
+        finish();
+      }
+    };
+
+    function finish(){
+      playingForEst = false;
+      video.pause();
+      const median = (arr) => {
+        const s = arr.slice().sort((a,b)=>a-b);
+        const m = Math.floor(s.length/2);
+        return s.length%2 ? s[m] : (s[m-1]+s[m])/2;
+      };
+      const m = median(samples);
+      const fps = m>0 ? 1/m : 0;
+      if (fps>0){
+  videoFpsInput.value = Math.round(fps).toString();
+        toastBadge(setInfo, `推定動画FPS ≈ ${Math.round(fps)}`, "ok");
+      } else {
+        alert("FPS推定に失敗しました。");
+      }
+      progBar.style.width = "0%";
+      updateUiState();
+    }
+
+    try {
+      lastT = null; samples = []; count=0;
+      playingForEst = true;
+      video.muted = true;
+      const startTime = Math.max(0, (video.currentTime || 0));
+      video.currentTime = startTime;
+      await video.play();
+      video.requestVideoFrameCallback(cb);
+      // safety stop after 2 seconds
+      setTimeout(()=>{ if (playingForEst) finish(); }, 2000);
+    } catch (e){
+      alert("再生できませんでした: " + e.message);
+    }
+  });
+
+  // Exporters
+  function download(filename, text, mime="text/plain"){
+    const blob = new Blob([text], { type: mime+";charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=> URL.revokeObjectURL(url), 1000);
+  }
+
+  exportCsvBtn.addEventListener("click", () => {
+    const { scaleX, scaleY, projectX, projectY } = getScaleFactors();
+    if (!Number.isFinite(scaleX) || !Number.isFinite(scaleY) || typeof projectX !== "function" || typeof projectY !== "function") {
+      alert("スケール情報が不足しています。X軸・Y軸の長さを再確認してください。");
+      return;
+    }
+    const { minX, minY } = computeMmOffsets(projectX, projectY, scaleX, scaleY);
+    const name = (baseNameInput.value || "collision_frames") + "_long.csv";
+  const rows = [["frame_index","video_frame_index","t_rel_s","t_abs_s","t_video_s","xA_mm","xB_mm","yA_mm","yB_mm"]];
+    data.forEach((d, i) => {
+      if (!d) return;
+      const offset = Number.isInteger(d.offset) ? d.offset : (frameOffsets[i] ?? i);
+      const videoIdx = Number.isFinite(d.frameIndex) ? d.frameIndex : (frameIndices[i] ?? "");
+      const tRel = getRelRealTimeForIndex(i);
+      const tAbs = getAbsRealTimeForIndex(i);
+      const tVideoRaw = d.tVideo ?? frameTimes[i];
+      const tVideo = Number.isFinite(tVideoRaw) ? tVideoRaw : NaN;
+  const axProj = d.A ? projectX(d.A) : null;
+  const ayProj = d.A ? projectY(d.A) : null;
+  const bxProj = d.B ? projectX(d.B) : null;
+  const byProj = d.B ? projectY(d.B) : null;
+  const axVal = axProj != null ? axProj * scaleX - minX : null;
+  const ayVal = ayProj != null ? ayProj * scaleY - minY : null;
+  const bxVal = bxProj != null ? bxProj * scaleX - minX : null;
+  const byVal = byProj != null ? byProj * scaleY - minY : null;
+      const ax = axVal != null && Number.isFinite(axVal) ? fmt(axVal, 3) : "";
+      const ay = ayVal != null && Number.isFinite(ayVal) ? fmt(ayVal, 3) : "";
+      const bx = bxVal != null && Number.isFinite(bxVal) ? fmt(bxVal, 3) : "";
+      const by = byVal != null && Number.isFinite(byVal) ? fmt(byVal, 3) : "";
+  rows.push([offset, videoIdx, fmt(tRel), fmt(tAbs), fmt(tVideo), ax, bx, ay, by]);
+    });
+    const csv = rows.map(r => r.join(",")).join("\n");
+    download(name, csv, "text/csv");
+  });
+
+  exportCsvWideBtn.addEventListener("click", () => {
+    const { scaleX, scaleY, projectX, projectY } = getScaleFactors();
+    if (!Number.isFinite(scaleX) || !Number.isFinite(scaleY) || typeof projectX !== "function" || typeof projectY !== "function") {
+      alert("スケール情報が不足しています。X軸・Y軸の長さを再確認してください。");
+      return;
+    }
+    const { minX, minY } = computeMmOffsets(projectX, projectY, scaleX, scaleY);
+    const name = (baseNameInput.value || "collision_frames") + "_wide.csv";
+  const rows = [["frame_index","video_frame_index","t_rel_s","t_abs_s","t_video_s","xA_mm","xB_mm","yA_mm","yB_mm"]];
+    data.forEach((d, i) => {
+      if (!d) return;
+      const offset = Number.isInteger(d.offset) ? d.offset : (frameOffsets[i] ?? i);
+      const videoIdx = Number.isFinite(d.frameIndex) ? d.frameIndex : (frameIndices[i] ?? "");
+      const tRel = getRelRealTimeForIndex(i);
+      const tAbs = getAbsRealTimeForIndex(i);
+      const tVideoRaw = d.tVideo ?? frameTimes[i];
+      const tVideo = Number.isFinite(tVideoRaw) ? tVideoRaw : NaN;
+  const axProj = d.A ? projectX(d.A) : null;
+  const ayProj = d.A ? projectY(d.A) : null;
+  const bxProj = d.B ? projectX(d.B) : null;
+  const byProj = d.B ? projectY(d.B) : null;
+  const axVal = axProj != null ? axProj * scaleX - minX : null;
+  const ayVal = ayProj != null ? ayProj * scaleY - minY : null;
+  const bxVal = bxProj != null ? bxProj * scaleX - minX : null;
+  const byVal = byProj != null ? byProj * scaleY - minY : null;
+      const ax = axVal != null && Number.isFinite(axVal) ? fmt(axVal,3) : "";
+      const ay = ayVal != null && Number.isFinite(ayVal) ? fmt(ayVal,3) : "";
+      const bx = bxVal != null && Number.isFinite(bxVal) ? fmt(bxVal,3) : "";
+      const by = byVal != null && Number.isFinite(byVal) ? fmt(byVal,3) : "";
+  rows.push([offset, videoIdx, fmt(tRel), fmt(tAbs), fmt(tVideo), ax, bx, ay, by]);
+    });
+    const csv = rows.map(r => r.join(",")).join("\n");
+    download(name, csv, "text/csv");
+  });
+
+  exportJsonBtn.addEventListener("click", () => {
+  const { scaleX, scaleY, lenXmm, lenYmm, projectX, projectY, dirX, dirY } = getScaleFactors();
+  const transformSettings = getTransformSettings();
+    const name = (baseNameInput.value || "collision_frames") + ".json";
+    const framesPayload = data.map((d, i) => {
+      const frameIndex = (d && Number.isFinite(d.frameIndex)) ? d.frameIndex : (frameIndices[i] ?? null);
+      const offset = (d && Number.isInteger(d.offset)) ? d.offset : (frameOffsets[i] ?? null);
+      const tVideo = d?.tVideo ?? frameTimes[i] ?? null;
+      const absReal = getAbsRealTimeForIndex(i);
+      const tReal = Number.isFinite(absReal) ? absReal : null;
+      const pointApx = d?.A ? { x: d.A.x, y: d.A.y } : null;
+      const pointBpx = d?.B ? { x: d.B.x, y: d.B.y } : null;
+  const apProj = pointApx && typeof projectX === "function" ? projectX(d.A) : null;
+  const apProjY = pointApx && typeof projectY === "function" ? projectY(d.A) : null;
+  const bpProj = pointBpx && typeof projectX === "function" ? projectX(d.B) : null;
+  const bpProjY = pointBpx && typeof projectY === "function" ? projectY(d.B) : null;
+  const pointAmm = (apProj != null && apProjY != null && Number.isFinite(scaleX) && Number.isFinite(scaleY)) ? { x: apProj * scaleX, y: apProjY * scaleY } : null;
+  const pointBmm = (bpProj != null && bpProjY != null && Number.isFinite(scaleX) && Number.isFinite(scaleY)) ? { x: bpProj * scaleX, y: bpProjY * scaleY } : null;
+      return {
+        frameIndex,
+        offset,
+        tVideo,
+        tReal,
+        A: pointApx,
+        B: pointBpx,
+        A_mm: pointAmm,
+        B_mm: pointBmm
+      };
+    });
+
+    const payload = {
+      meta: {
+        version: 2,
+        videoDuration: video.duration ?? null,
+        videoSize: { width: dim.w, height: dim.h },
+        captureFps: parseFloat(captureFpsInput.value),
+        videoFps: parseFloat(videoFpsInput.value),
+        tZeroMode: tZeroMode.value,
+        collisionFrameIndex,
+        collisionTimeVideo: collisionTime,
+        collisionTimeReal: collisionFrameIndex != null ? frameIndexToReal(collisionFrameIndex) : null,
+        scale: {
+          mmPerPixel: {
+            x: Number.isFinite(scaleX) ? scaleX : null,
+            y: Number.isFinite(scaleY) ? scaleY : null
+          },
+          xLengthMm: Number.isFinite(lenXmm) ? lenXmm : null,
+          yLengthMm: Number.isFinite(lenYmm) ? lenYmm : null,
+          xLine: (scaleXStart && scaleXEnd) ? { start: scaleXStart, end: scaleXEnd, direction: dirX } : null,
+          yLine: (scaleYStart && scaleYEnd) ? { start: scaleYStart, end: scaleYEnd, direction: dirY } : null
+        },
+        transform: {
+          rotateDeg: transformSettings.rotate,
+          flipHorizontal: transformSettings.flipX,
+          flipVertical: transformSettings.flipY
+        }
+      },
+      frames: framesPayload
+    };
+    download(name, JSON.stringify(payload, null, 2), "application/json");
+  });
+
+  // When metadata changes, keep canvases in sync
+  video.addEventListener("loadedmetadata", resizeCanvases);
+  video.addEventListener("loadeddata", renderDisplayFrame);
+  video.addEventListener("resize", resizeCanvases);
+  
+  // Update slider position when video time changes (for video mode)
+  video.addEventListener("timeupdate", () => {
+    renderDisplayFrame();
+    if (frameTimes.length === 0) {
+      // Only update in video mode (not frame mode)
+      updateUiState();
+    }
+  });
+
+  // When currentIndex changes (via seek), overlay updates in seeked handler
+
+  // Init UI
+  updateUiState();
+})();
+</script>
+</body>
+</html>
+    
